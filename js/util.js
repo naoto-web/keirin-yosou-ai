@@ -29,7 +29,29 @@ const U = {
 
   /** 端末に保存（読めない環境でも落とさない） */
   get(k, d) { try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } },
-  set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} },
+  /** 🪤 localStorage は naoto-web.github.io の自作アプリ全部で約5MBを共有。このアプリの写し（1日約80KB）が消されずにたまり、
+   *  2026-11-27 にスマホで満杯（7.5MB・232個＝全体の74%）→ 他のアプリが保存できなくなっていた。
+   *  ⇒ 写しは直近 KEEP_DAYS 日分だけ残す（本物はGAS側にあるので消して困らない）。入らなかったら全部の写しを消してもう一度 */
+  set(k, v) {
+    const s = JSON.stringify(v);
+    try { localStorage.setItem(k, s); return; } catch (e) { /* 満杯 */ }
+    U.prune(0);
+    try { localStorage.setItem(k, s); } catch (e) { console.warn('保存できませんでした（容量不足）', k); }
+  },
+  KEEP_DAYS: 3,
+  /** 日付つきの写し（kai_day_YYYYMMDD…／kai_race_YYYYMMDD…）のうち、今日から keep 日より前のものを消す */
+  prune(keep) {
+    try {
+      const border = U.shiftDay(U.today(), -(keep == null ? U.KEEP_DAYS : keep));
+      const del = [];
+      for (let i = 0; i < localStorage.length; i++) {
+        const k = localStorage.key(i), m = /^kai_(?:day|race)_(\d{8})/.exec(k || '');
+        if (m && (keep === 0 || m[1] < border)) del.push(k);
+      }
+      del.forEach(k => localStorage.removeItem(k));
+      return del.length;
+    } catch (e) { return 0; }
+  },
 
   /** 並び文字列（例 "123 45 6 7"）→ ライン配列 */
   parseNarabi(s) { return String(s || '').trim().split(/\s+/).filter(Boolean).map(g => g.replace(/[^0-9]/g, '').split('').map(Number)); },
@@ -87,3 +109,5 @@ const U = {
   MANSHA_NOTE: '荒れ予測が上位20%相当のレースで、締切10分前のオッズで100倍以上の目からモデル確率の上位10点を100円ずつ（1R 1,000円・7車男子だけ・全額仮想）。本線の券面・成績とは別に数えています。',
   stLabel: { pre: '発売前', on: '発売中', closed: '締切', result: '結果' }
 };
+// 起動のたびに古い写しを掃除（2026-11-27 満杯の対策）
+U.prune();
