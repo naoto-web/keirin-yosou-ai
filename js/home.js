@@ -27,9 +27,24 @@ const Home = {
     Home.draw(view, r);
     window.scrollTo(0, y);
     clearInterval(Home.timer);
-    if (d === U.today()) Home.timer = setInterval(() => { if (location.hash.startsWith('#/day') || location.hash === '#/' || location.hash === '') Home.refresh(view); }, 60000);
+    /* 2026-12-23 自動更新は「画面が見えている時だけ・5分ごと」（前は見えていなくても60秒ごと＝GASの通信回数の上限を食う・再発防止_urlfetch上限_20261015.md P2）。
+       見えていない間に5分たっていたら、画面に戻った時に1回だけ取り直す */
+    Home.at = Date.now();
+    document.removeEventListener('visibilitychange', Home.onVisible);
+    Home.onVisible = null;
+    if (d === U.today()) {
+      const tick = () => {
+        if (document.hidden || Date.now() - Home.at < Home.EVERY - 1000) return;
+        if (location.hash.startsWith('#/day') || location.hash === '#/' || location.hash === '') Home.refresh(view);
+      };
+      Home.timer = setInterval(tick, 60000);   // 1分ごとに見るのは「5分たったか」だけ＝通信はしない
+      Home.onVisible = tick;
+      document.addEventListener('visibilitychange', tick);
+    }
   },
+  EVERY: 300000,
   async refresh(view) {
+    Home.at = Date.now();
     try { const r = await API.day(Home.d, Home.plan); Home.data = r.j; Home.draw(view, r); } catch (e) {}
   },
   /** 検証中の案のとき＝各レースの案の結果を、本番の予想と同じ形に読み替える（一覧・絞り込み・小計をそのまま使うため） */
