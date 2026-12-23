@@ -16,11 +16,16 @@ const Home = {
       if (restore) window.scrollTo(0, Home.scroll || 0);
     } else view.innerHTML = `${U.planChips('pchips0')}<div class="loading">読み込み中…${plan ? '（今の買い目で組み直すので、初めての日は10〜20秒かかります）' : ''}</div>`;
     let r;
+    const past = d !== U.today();
+    if (past && !(await Home.gate(token))) return;   // めくっている途中の日は取りに行かない
+    if (past) Home.busy++;
     try { r = await API.day(d, plan); }
     catch (e) {
+      if (token !== Home.token) return;   // もう別の画面＝エラーで上書きしない
       if (saved && saved.j) return;   // 手元の一覧は出ている＝エラーで消さない
       if (e.auth) return Setup.render(view, e.message); view.innerHTML = `<div class="card err">${U.esc(e.message)}</div>`; return;
     }
+    finally { if (past) Home.busy--; }
     if (token !== Home.token) return;
     const y = window.scrollY;
     Home.data = r.j; Home.d = d; Home.plan = plan;
@@ -43,6 +48,15 @@ const Home = {
     }
   },
   EVERY: 300000,
+  /** 過去の日を続けてめくったとき、止まった日だけ取りに行く（2026-12-23・12/22に◀の連続めくりでGASの通信回数の上限を超えた）。
+   *  0.7秒とどまったら進む。同時に取りに行くのは2つまで＝超えたら空くまで待つ。待つ間に別の画面へ移ったら false */
+  busy: 0,
+  async gate(token) {
+    const wait = ms => new Promise(res => setTimeout(res, ms));
+    await wait(700);
+    while (token === Home.token && Home.busy >= 2) await wait(300);
+    return token === Home.token;
+  },
   async refresh(view) {
     Home.at = Date.now();
     try { const r = await API.day(Home.d, Home.plan); Home.data = r.j; Home.draw(view, r); } catch (e) {}
